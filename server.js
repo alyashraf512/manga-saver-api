@@ -1095,6 +1095,19 @@ function cleanupOldFiles() {
 
 setInterval(cleanupOldFiles, 30 * 60 * 1000).unref();
 
+// A sleeping free instance loses every in-memory job, and a job that only
+// survives while a browser tab polls it is a trap. While any job is still
+// running, ping ourselves so the instance cannot spin down mid-job.
+const SELF_URL = (process.env.RENDER_EXTERNAL_URL || process.env.SELF_URL || '').replace(/\/$/, '');
+setInterval(() => {
+  let active = false;
+  for (const job of jobs.values()) {
+    if (job.status !== 'completed' && job.status !== 'failed') { active = true; break; }
+  }
+  if (!active || !SELF_URL) return;
+  fetch(SELF_URL + '/api/health').catch(() => {});
+}, 4 * 60 * 1000).unref();
+
 
 
 // ===================== server.js =====================
