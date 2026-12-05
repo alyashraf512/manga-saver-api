@@ -16,6 +16,11 @@ const Tesseract = require('tesseract.js');
 const { createCanvas, GlobalFonts } = require('@napi-rs/canvas');
 const { v4: uuidv4 } = require('uuid');
 
+// The free instance has 0.1 CPU and 512 MB. sharp's thread pool costs memory
+// per thread and buys nothing here, so keep it to one.
+sharp.concurrency(1);
+sharp.cache(false);
+
 // ===================== scraper.js =====================
 
 const UA =
@@ -839,6 +844,14 @@ async function mapLimit(items, limit, fn) {
  */
 async function translatePage(imageBuffer, lang, counters) {
   await ensureFont();
+  // Every buffer downstream (sharp raw, the OCR image, each bubble crop, the
+  // canvas overlay) scales with the page size, and 19 full scans in a row is
+  // what pushes the 512 MB free instance over. Bound the page first.
+  imageBuffer = await sharp(imageBuffer)
+    .rotate()
+    .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 90 })
+    .toBuffer();
   const meta = await sharp(imageBuffer).metadata();
   const bubbles = await recognizeBubbles(imageBuffer, lang, sharp, meta);
   if (!bubbles.length) return sharp(imageBuffer).jpeg({ quality: 88 }).toBuffer();
