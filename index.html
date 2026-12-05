@@ -80,6 +80,11 @@
   .empty { font-size: .85rem; color: var(--muted); text-align: center; padding: 12px 0; }
   .settings { display: none; margin-top: 12px; }
   .settings.open { display: block; }
+  .boot { font-size:.72rem; color: var(--muted); margin-top:8px; direction:ltr; text-align:left; }
+  .boot.err { color: var(--danger); }
+  .diag { display:none; font-size:.66rem; color: var(--muted); white-space:pre-wrap; word-break:break-all;
+          direction:ltr; text-align:left; max-height:220px; overflow:auto; margin:8px 0 0; }
+  .diag.open { display:block; }
   .pill {
     display: inline-block; font-size: .7rem; padding: 3px 9px; border-radius: 99px;
     background: var(--card2); color: var(--muted); margin-inline-start: 6px;
@@ -91,6 +96,7 @@
   <header>
     <h1>مُنزّل ومُترجم الفصول</h1>
     <p class="sub">الصق روابط الفصول، والتطبيق ينزّلها PDF ويترجمها للعربية.</p>
+    <div class="boot" id="bootState">جاري التشغيل...</div>
   </header>
 
   <div class="card">
@@ -115,6 +121,7 @@
     <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
       <button class="ghost" onclick="toggleSettings()">إعدادات الخادم</button>
       <button class="ghost" onclick="testConnection()">اختبار الاتصال</button>
+      <button class="ghost" onclick="fillExample()">مثال</button>
     </div>
 
     <div class="settings" id="settings">
@@ -130,162 +137,257 @@
     <label>المهام</label>
     <div id="jobsList"><div class="empty">لا توجد مهام بعد</div></div>
   </div>
+
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <label style="margin:0;">سجل التشخيص (لو حصلت مشكلة ابعتلي صورة منه)</label>
+      <button class="ghost" onclick="toggleDiag()">إظهار</button>
+    </div>
+    <pre id="diagText" class="diag"></pre>
+  </div>
 </div>
 
 <script>
-  const DEFAULT_SERVER = '__SERVER_URL__';
-  const DEFAULT_KEY = '__API_KEY__';
+  var VERSION = '1.2';
+  // Served over http(s) the app talks to its own origin; inside the APK the build injects the URL.
+  var DEFAULT_SERVER = (location.protocol === 'http:' || location.protocol === 'https:')
+    ? location.origin
+    : '__SERVER_URL__';
+  var DEFAULT_KEY = '__API_KEY__';
 
-  const $ = (id) => document.getElementById(id);
-  let serverUrl = (localStorage.getItem('manga_server_url') || DEFAULT_SERVER || '').replace(/\/$/, '');
-  let apiKey = localStorage.getItem('manga_api_key');
+  var $ = function (id) { return document.getElementById(id); };
+  // localStorage can throw on file:// in some WebViews - never let it kill the script.
+  var memStore = {};
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return memStore.hasOwnProperty(k) ? memStore[k] : null; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) { memStore[k] = v; } }
+  };
+  var serverUrl = (store.get('manga_server_url') || DEFAULT_SERVER || '').replace(/\/$/, '');
+  var apiKey = store.get('manga_api_key');
   if (apiKey === null) apiKey = DEFAULT_KEY || '';
-
   $('serverUrl').value = serverUrl;
   $('apiKey').value = apiKey;
 
-  const activeJobs = new Map();
+  var activeJobs = {};
   try {
-    const saved = JSON.parse(localStorage.getItem('manga_jobs') || '[]');
-    saved.forEach((j) => activeJobs.set(j.id, j));
+    var saved = JSON.parse(store.get('manga_jobs') || '[]');
+    saved.forEach(function (j) { activeJobs[j.id] = j; });
   } catch (e) {}
 
   function saveJobs() {
-    try {
-      localStorage.setItem('manga_jobs', JSON.stringify(Array.from(activeJobs.values()).slice(-40)));
-    } catch (e) {}
+    store.set('manga_jobs', JSON.stringify(Object.keys(activeJobs).map(function (k) { return activeJobs[k]; })));
+  }
+
+  function logDiag(msg) {
+    var el = $('diagText');
+    if (!el) return;
+    var t = new Date();
+    var stamp = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2) + ':' + ('0' + t.getSeconds()).slice(-2);
+    el.textContent = '[' + stamp + '] ' + msg + '\n' + el.textContent;
+    var lines = el.textContent.split('\n');
+    if (lines.length > 40) el.textContent = lines.slice(0, 40).join('\n');
+  }
+
+  function setBoot(text, isErr) {
+    var el = $('bootState');
+    if (!el) return;
+    el.textContent = 'v' + VERSION + ' · ' + text;
+    el.className = 'boot' + (isErr ? ' err' : '');
+  }
+
+  window.onerror = function (msg, src, line) {
+    logDiag('JS error: ' + msg + ' @' + line);
+    setBoot('خطأ داخلي في الصفحة', true);
+    return false;
+  };
+
+  function readServer() {
+    var s = ($('serverUrl').value || '').trim().replace(/\/$/, '');
+    if (s && s.indexOf('http') !== 0) s = 'https://' + s;
+    return s;
+  }
+
+  function saveSettings() {
+    serverUrl = readServer();
+    apiKey = ($('apiKey').value || '').trim();
+    store.set('manga_server_url', serverUrl);
+    store.set('manga_api_key', apiKey);
   }
 
   function toggleSettings() {
-    $('settings').classList.toggle('open');
+    var el = $('settings');
+    el.className = el.className.indexOf('open') >= 0 ? 'settings' : 'settings open';
   }
 
-  function readServer() {
-    serverUrl = ($('serverUrl').value || '').trim().replace(/\/$/, '');
-    apiKey = ($('apiKey').value || '').trim();
-    localStorage.setItem('manga_server_url', serverUrl);
-    localStorage.setItem('manga_api_key', apiKey);
-    return serverUrl;
+  function toggleDiag() {
+    var el = $('diagText');
+    el.className = el.className.indexOf('open') >= 0 ? 'diag' : 'diag open';
   }
 
-  function headers() {
-    const h = { 'Content-Type': 'application/json' };
-    if (apiKey) h['x-api-key'] = apiKey;
-    return h;
+  function fillExample() {
+    $('urlsInput').value = 'https://mangapill.com/chapters/2-11201000/one-piece-chapter-1201';
+    logDiag('example url filled');
+  }
+
+  // XHR instead of fetch: works on every WebView back to Android 5.
+  function api(method, path, body, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      var s = readServer();
+      if (!s) { reject(new Error('مفيش رابط خادم في الإعدادات')); return; }
+      var xhr = new XMLHttpRequest();
+      var done = false;
+      function fail(m) { if (!done) { done = true; reject(new Error(m)); } }
+      try {
+        xhr.open(method, s + path, true);
+      } catch (e) { fail('رابط الخادم غير صالح'); return; }
+      xhr.timeout = timeoutMs || 45000;
+      if (apiKey) xhr.setRequestHeader('x-api-key', apiKey);
+      if (body) xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState !== 4 || done) return;
+        done = true;
+        if (xhr.status >= 200 && xhr.status < 300) {
+          var d = null;
+          try { d = JSON.parse(xhr.responseText); } catch (e) { reject(new Error('رد غير مفهوم من الخادم')); return; }
+          resolve(d);
+        } else if (xhr.status === 0) {
+          reject(new Error('تعذر الوصول للسيرفر (شبكة أو السيرفر صاحي بيتأخر)'));
+        } else {
+          var msg = 'خطأ ' + xhr.status;
+          try { var j = JSON.parse(xhr.responseText); if (j && j.error) msg = j.error; } catch (e) {}
+          reject(new Error(msg));
+        }
+      };
+      xhr.ontimeout = function () { fail('السيرفر اتأخر في الرد — جرّب تاني'); };
+      xhr.onerror = function () { fail('تعذر الوصول للسيرفر (شبكة أو السيرفر صاحي بيتأخر)'); };
+      try { xhr.send(body ? JSON.stringify(body) : null); } catch (e) { fail('تعذر إرسال الطلب'); }
+    });
+  }
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  // The free server sleeps when idle; first request can take ~60s.
+  async function wakeServer() {
+    var s = readServer();
+    if (!s) { setBoot('مفيش رابط خادم', true); return false; }
+    for (var i = 0; i < 4; i++) {
+      setBoot(i === 0 ? 'جاري فحص السيرفر...' : 'بصحّي السيرفر... (' + i + '/3)');
+      try {
+        var d = await api('GET', '/api/health', null, 25000);
+        if (d && d.ok) { setBoot('السيرفر شغال ✓', false); logDiag('health ok ' + s); return true; }
+        logDiag('health bad reply');
+      } catch (e) {
+        logDiag('health fail: ' + e.message);
+      }
+      await sleep(6000);
+    }
+    setBoot('تعذر الوصول للسيرفر', true);
+    return false;
   }
 
   async function testConnection() {
-    const s = readServer();
-    const box = $('connState');
+    var box = $('connState');
+    saveSettings();
     box.className = 'note';
     box.textContent = 'جاري الاختبار...';
-    if (!s) { box.className = 'note err'; box.textContent = 'أدخل رابط الخادم أولاً'; return; }
     try {
-      const r = await fetch(s + '/api/health', { headers: apiKey ? { 'x-api-key': apiKey } : {} });
-      const d = await r.json();
-      if (r.ok && d.ok) {
-        box.textContent = 'الخادم يعمل ✓';
-      } else {
-        box.className = 'note err';
-        box.textContent = 'الخادم رد بخطأ: ' + (d.error || r.status);
-      }
+      var d = await api('GET', '/api/health', null, 25000);
+      if (d && d.ok) { box.textContent = 'الخادم يعمل ✓'; setBoot('السيرفر شغال ✓', false); }
+      else { box.className = 'note err'; box.textContent = 'الخادم رد بشكل غير متوقع'; }
     } catch (e) {
       box.className = 'note err';
       box.textContent = 'تعذر الوصول للخادم: ' + e.message;
+      setBoot('تعذر الوصول للسيرفر', true);
+      logDiag('testConnection: ' + e.message);
     }
   }
 
   async function startDownload() {
-    const s = readServer();
-    if (!s) { alert('أدخل رابط الخادم من الإعدادات'); return; }
-
-    const urls = $('urlsInput').value.split('\n').map((u) => u.trim()).filter(Boolean);
+    saveSettings();
+    var urls = $('urlsInput').value.split('\n').map(function (u) { return u.trim(); }).filter(Boolean);
     if (urls.length === 0) { alert('الرجاء إدخال رابط واحد على الأقل'); return; }
 
-    const btn = $('startBtn');
+    var btn = $('startBtn');
     btn.disabled = true;
+    var old = btn.textContent;
     btn.textContent = 'جاري الإرسال...';
 
     try {
-      const res = await fetch(s + '/api/jobs', {
-        method: 'POST',
-        headers: headers(),
-        body: JSON.stringify({
-          urls,
-          translate: $('translateToggle').checked,
-          ocrLang: $('ocrLang').value
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'خطأ في الخادم');
-      (data.jobs || []).forEach((job) => activeJobs.set(job.id, job));
+      var data = await api('POST', '/api/jobs', {
+        urls: urls,
+        translate: $('translateToggle').checked,
+        ocrLang: $('ocrLang').value
+      }, 60000);
+      (data.jobs || []).forEach(function (job) { activeJobs[job.id] = job; });
+      logDiag('submitted ' + (data.jobs || []).length + ' job(s)');
       $('urlsInput').value = '';
       saveJobs();
       renderJobs();
     } catch (err) {
-      alert('تعذر الاتصال بالخادم: ' + err.message);
+      logDiag('submit fail: ' + err.message);
+      alert('تعذر إرسال الطلب: ' + err.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = 'بدء التنزيل';
+      btn.textContent = old;
     }
   }
 
   function downloadLink(job) {
     if (!job.downloadUrl) return '';
-    let url = serverUrl + job.downloadUrl;
+    var url = readServer() + job.downloadUrl;
     if (apiKey) url += '?key=' + encodeURIComponent(apiKey);
     return url;
   }
 
+  function escapeHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
   function renderJobs() {
-    const container = $('jobsList');
-    const jobs = Array.from(activeJobs.values()).reverse();
+    var container = $('jobsList');
+    var jobs = Object.keys(activeJobs).map(function (k) { return activeJobs[k]; }).reverse();
     if (jobs.length === 0) {
       container.innerHTML = '<div class="empty">لا توجد مهام بعد</div>';
       return;
     }
-    container.innerHTML = jobs.map((job) => {
-      const fillClass = job.status === 'completed' ? 'done' : (job.status === 'failed' ? 'err' : '');
-      const link = downloadLink(job);
-      const dl = link
-        ? `<a class="btn-save" href="${link}">حفظ ملف الـ PDF على الهاتف</a>`
-        : '';
-      const warn = job.warning ? `<div class="note">${escapeHtml(job.warning)}</div>` : '';
-      const err = job.error ? `<div class="note err">${escapeHtml(job.error)}</div>` : '';
-      return `<div class="job-item">
-        <div class="job-url">${escapeHtml(job.url)}</div>
-        <div class="job-status">${escapeHtml(job.stageText || '')} ${job.progress ? '(' + job.progress + '%)' : ''}</div>
-        <div class="progress-bar"><div class="progress-fill ${fillClass}" style="width:${job.progress || 0}%"></div></div>
-        ${warn}${err}${dl}
-      </div>`;
+    container.innerHTML = jobs.map(function (job) {
+      var fillClass = job.status === 'completed' ? 'done' : (job.status === 'failed' ? 'err' : '');
+      var link = downloadLink(job);
+      var dl = link ? '<a class="btn-save" href="' + link + '">حفظ ملف الـ PDF على الهاتف</a>' : '';
+      var warn = job.warning ? '<div class="note">' + escapeHtml(job.warning) + '</div>' : '';
+      var err = job.error ? '<div class="note err">' + escapeHtml(job.error) + '</div>' : '';
+      return '<div class="job-item">' +
+        '<div class="job-url">' + escapeHtml(job.url) + '</div>' +
+        '<div class="job-status">' + escapeHtml(job.stageText || '') + ' ' + (job.progress ? '(' + job.progress + '%)' : '') + '</div>' +
+        '<div class="progress-bar"><div class="progress-fill ' + fillClass + '" style="width:' + (job.progress || 0) + '%"></div></div>' +
+        warn + err + dl + '</div>';
     }).join('');
   }
 
-  function escapeHtml(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    })[c]);
-  }
-
-  setInterval(async () => {
-    const pending = Array.from(activeJobs.values())
-      .filter((j) => j.status !== 'completed' && j.status !== 'failed')
-      .map((j) => j.id);
-    if (pending.length === 0 || !serverUrl) return;
+  var polling = false;
+  setInterval(async function () {
+    if (polling) return;
+    var pending = Object.keys(activeJobs).map(function (k) { return activeJobs[k]; })
+      .filter(function (j) { return j.status !== 'completed' && j.status !== 'failed'; })
+      .map(function (j) { return j.id; });
+    if (pending.length === 0) return;
+    polling = true;
     try {
-      const res = await fetch(serverUrl + '/api/jobs/status', {
-        method: 'POST',
-        headers: headers(),
-        body: JSON.stringify({ ids: pending })
-      });
-      const data = await res.json();
-      (data.jobs || []).forEach((job) => activeJobs.set(job.id, job));
+      var data = await api('POST', '/api/jobs/status', { ids: pending }, 25000);
+      (data.jobs || []).forEach(function (job) { activeJobs[job.id] = job; });
       saveJobs();
       renderJobs();
-    } catch (e) {}
-  }, 2000);
+    } catch (e) {
+      logDiag('poll fail: ' + e.message);
+    } finally {
+      polling = false;
+    }
+  }, 4000);
 
   renderJobs();
+  wakeServer();
 </script>
 </body>
 </html>
