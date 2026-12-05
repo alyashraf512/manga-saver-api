@@ -154,6 +154,7 @@
     ? location.origin
     : '__SERVER_URL__';
   var DEFAULT_KEY = '__API_KEY__';
+  if (DEFAULT_KEY.indexOf('__') === 0) DEFAULT_KEY = '';
 
   var $ = function (id) { return document.getElementById(id); };
   // localStorage can throw on file:// in some WebViews - never let it kill the script.
