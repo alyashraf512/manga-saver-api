@@ -1202,6 +1202,41 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, time: Date.now(), jobs: jobs.size });
 });
 
+// Diagnostic: which free translation endpoints answer from this host at all.
+// Render's free tier shares egress IPs, and the public Google endpoints answer
+// 429 from them, so this is checked against several alternatives at once.
+app.get('/api/probe-translate', authorized, async (req, res) => {
+  const text = 'hello world';
+  const enc = encodeURIComponent(text);
+  const get = async (url) => {
+    const r = await axios.get(url, { timeout: 12000, headers: { 'User-Agent': UA }, validateStatus: () => true });
+    return { status: r.status, body: typeof r.data === 'string' ? r.data.slice(0, 120) : JSON.stringify(r.data).slice(0, 120) };
+  };
+  const post = async (url, payload) => {
+    const r = await axios.post(url, payload, { timeout: 12000, headers: { 'User-Agent': UA }, validateStatus: () => true });
+    return { status: r.status, body: typeof r.data === 'string' ? r.data.slice(0, 120) : JSON.stringify(r.data).slice(0, 120) };
+  };
+  const tests = {
+    gtx: () => get('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=' + enc),
+    dictChrome: () => get('https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=ar&q=' + enc),
+    mymemory: () => get('https://api.mymemory.translated.net/get?q=' + enc + '&langpair=en|ar'),
+    lingvaMl: () => get('https://lingva.ml/api/v1/en/ar/' + enc),
+    lingvaGaruda: () => get('https://lingva.garudalinux.org/api/v1/en/ar/' + enc),
+    libreAstian: () => post('https://translate.astian.org/translate', { q: text, source: 'en', target: 'ar', format: 'text' }),
+    libreArgos: () => post('https://translate.argosopentech.com/translate', { q: text, source: 'en', target: 'ar', format: 'text' }),
+    libreTiers: () => post('https://libretranslate.de/translate', { q: text, source: 'en', target: 'ar', format: 'text' }),
+  };
+  const out = {};
+  for (const name of Object.keys(tests)) {
+    try {
+      out[name] = await tests[name]();
+    } catch (e) {
+      out[name] = { status: 0, body: String((e && e.message) || e).slice(0, 120) };
+    }
+  }
+  res.json({ from: req.headers.host || '', results: out });
+});
+
 app.post('/api/jobs', authorized, (req, res) => {
   const { urls, translate = false, ocrLang = 'eng' } = req.body || {};
 
