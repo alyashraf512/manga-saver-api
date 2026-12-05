@@ -151,16 +151,82 @@ function dedupe(list) {
   return out;
 }
 
-async function extractImageUrls(chapterUrl) {
-  const html = await fetchHtml(chapterUrl);
-  const $ = cheerio.load(html);
+let readerNote = null;
 
-  let urls = collectFromDom($, chapterUrl);
-  urls = dedupe(urls);
+// Some readers put a JavaScript challenge in front of their HTML while leaving
+// the page images on plain URLs. A reader proxy renders that page for us, so the
+// app can still work without a browser of its own.
+async function fetchViaReader(targetUrl) {
+  const r = await axios.get('https://r.jina.ai/' + targetUrl, {
+    timeout: 45000,
+    headers: { 'User-Agent': UA, Accept: 'text/plain' },
+    validateStatus: () => true,
+  });
+  if (r.status !== 200 || typeof r.data !== 'string') throw new Error('reader status ' + r.status);
+  return r.data;
+}
+
+function imagesFromMarkdown(md) {
+  const re = /https?:\/\/[^\s)"'<>\]]+\.(?:webp|jpe?g|png|gif)(?:\?[^\s)"'<>\]]*)?/gi;
+  const found = md.match(re) || [];
+  return dedupe(found.filter((u) => !/(logo|icon|avatar|banner|favicon)/i.test(u)));
+}
+
+function chapterLinksFromMarkdown(md, pageUrl) {
+  try {
+    const u = new URL(pageUrl);
+    const path = u.pathname.replace(/\/$/, '');
+    const esc = path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp('https?://' + u.host.replace(/\./g, '\\.') + esc + '/\\d+', 'g');
+    return dedupe(md.match(re) || []);
+  } catch {
+    return [];
+  }
+}
+
+async function extractViaReader(pageUrl) {
+  const md = await fetchViaReader(pageUrl);
+  const direct = imagesFromMarkdown(md);
+  if (direct.length >= 2) return direct;
+
+  // A manga landing page lists chapters instead of pages: take the newest one.
+  const chapters = chapterLinksFromMarkdown(md, pageUrl);
+  if (chapters.length) {
+    const md2 = await fetchViaReader(chapters[0]);
+    const imgs = imagesFromMarkdown(md2);
+    if (imgs.length >= 2) {
+      readerNote = 'نزّلنا أحدث فصل من صفحة المانجا: ' + chapters[0];
+      return imgs;
+    }
+  }
+  return [];
+}
+
+async function extractImageUrls(chapterUrl) {
+  readerNote = null;
+  let urls = [];
+  try {
+    const html = await fetchHtml(chapterUrl);
+    const $ = cheerio.load(html);
+    urls = dedupe(collectFromDom($, chapterUrl));
+    if (urls.length < 2) {
+      const raw = dedupe(collectFromRawHtml(html, chapterUrl));
+      if (raw.length > urls.length) urls = raw;
+    }
+  } catch (e) {
+    console.log('[scrape] direct fetch failed:', e.message);
+  }
 
   if (urls.length < 2) {
-    const raw = dedupe(collectFromRawHtml(html, chapterUrl));
-    if (raw.length > urls.length) urls = raw;
+    try {
+      const viaReader = await extractViaReader(chapterUrl);
+      if (viaReader.length >= 2) {
+        console.log('[scrape] reader fallback used,', viaReader.length, 'images');
+        return viaReader;
+      }
+    } catch (e) {
+      console.log('[scrape] reader fallback failed:', e.message);
+    }
   }
 
   // Some readers keep a single "pages" JSON array; prefer the longest consistent run.
@@ -1052,6 +1118,7 @@ async function executeJob(jobId) {
     SOURCE_LANG = { eng: 'en', jpn: 'ja', kor: 'ko', chi_sim: 'zh-CN' }[job.ocrLang] || 'en';
 
     const imageUrls = await extractImageUrls(job.url);
+    if (readerNote) job.warning = readerNote;
     if (imageUrls.length > MAX_PAGES) imageUrls.length = MAX_PAGES;
 
     const total = imageUrls.length;
@@ -1277,8 +1344,17 @@ app.post('/api/jobs', authorized, (req, res) => {
 
 app.post('/api/jobs/status', authorized, (req, res) => {
   const { ids = [] } = req.body || {};
-  const result = (Array.isArray(ids) ? ids : []).map((id) => jobs.get(id)).filter(Boolean);
-  res.json({ jobs: result.map(publicJob) });
+  const asked = Array.isArray(ids) ? ids : [];
+  const found = [];
+  const missing = [];
+  for (const id of asked) {
+    const job = jobs.get(id);
+    if (job) found.push(publicJob(job));
+    else missing.push(id);
+  }
+  // A restart or a crash empties the job table. Saying which ids are gone lets
+  // the page mark them failed instead of leaving them "waiting" forever.
+  res.json({ jobs: found, missing });
 });
 
 // Small landing page so the same server can be opened in any browser.
