@@ -2,9 +2,14 @@
   "name": "manga-downloader-translator-backend",
   "version": "1.0.0",
   "main": "server.js",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "axios": "^1.7.7",
     "cheerio": "^1.0.0",
     "cors": "^2.8.5",
@@ -12,7 +17,6 @@
     "pdfkit": "^0.15.0",
     "sharp": "^0.33.5",
     "tesseract.js": "^5.1.1",
-    "uuid": "^10.0.0",
-    "@napi-rs/canvas": "^0.1.65"
+    "uuid": "^10.0.0"
   }
 }
