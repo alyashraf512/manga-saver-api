@@ -234,6 +234,21 @@ async function viaMyMemory(text) {
   return out.trim();
 }
 
+async function viaDeepL(text) {
+  const key = (process.env.DEEPL_API_KEY || '').trim();
+  if (!key) throw new Error('no key');
+  const host = key.endsWith(':fx') ? 'https://api-free.deepl.com' : 'https://api.deepl.com';
+  const r = await axios.post(
+    host + '/v2/translate',
+    { text: [text], target_lang: 'AR' },
+    { timeout: 15000, headers: { Authorization: 'DeepL-Auth-Key ' + key, 'Content-Type': 'application/json' }, validateStatus: () => true }
+  );
+  if (r.status !== 200) throw new Error('status ' + r.status);
+  const t = r.data && r.data.translations && r.data.translations[0];
+  if (!t || !t.text) throw new Error('empty');
+  return t.text.trim();
+}
+
 let SOURCE_LANG = 'en';
 function sourceLangPair() {
   return SOURCE_LANG + '|ar';
@@ -245,7 +260,7 @@ function sourceLangPair() {
 let workingProviders = null;
 async function pickProviders() {
   if (workingProviders) return workingProviders;
-  const candidates = [['gtx', viaGtx], ['dict-chrome', viaDictChrome], ['mymemory', viaMyMemory]];
+  const candidates = [['deepl', viaDeepL], ['gtx', viaGtx], ['dict-chrome', viaDictChrome], ['mymemory', viaMyMemory]];
   const ok = [];
   for (const [name, fn] of candidates) {
     try {
@@ -1217,6 +1232,7 @@ app.get('/api/probe-translate', authorized, async (req, res) => {
     return { status: r.status, body: typeof r.data === 'string' ? r.data.slice(0, 120) : JSON.stringify(r.data).slice(0, 120) };
   };
   const tests = {
+    deepl: () => viaDeepL('hello world').then((t) => ({ status: 200, body: t })),
     gtx: () => get('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=' + enc),
     dictChrome: () => get('https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=ar&q=' + enc),
     mymemory: () => get('https://api.mymemory.translated.net/get?q=' + enc + '&langpair=en|ar'),
