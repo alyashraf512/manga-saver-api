@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>مُنزّل ومُترجم المانجا</title>
+<style>
+  :root {
+    --bg: #0b1220;
+    --card: #16203a;
+    --card2: #1e2a48;
+    --border: #2b3a5c;
+    --primary: #3b82f6;
+    --primary-hover: #2563eb;
+    --success: #10b981;
+    --danger: #ef4444;
+    --warn: #f59e0b;
+    --text: #f8fafc;
+    --muted: #93a4c4;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; padding: 14px 14px 40px;
+    background: radial-gradient(1200px 600px at 50% -10%, #1b2a4d 0%, var(--bg) 55%);
+    color: var(--text);
+    font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    min-height: 100vh;
+  }
+  .container { max-width: 640px; margin: 0 auto; }
+  header { margin-bottom: 14px; }
+  h1 { font-size: 1.2rem; margin: 0 0 4px; letter-spacing: .2px; }
+  .sub { font-size: .78rem; color: var(--muted); margin: 0; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 14px; margin-bottom: 14px;
+  }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
+  input[type="text"], textarea, select {
+    width: 100%; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 11px;
+    padding: 11px 12px; font-size: .95rem; outline: none;
+    font-family: inherit;
+  }
+  input[type="text"]:focus, textarea:focus { border-color: var(--primary); }
+  textarea { resize: vertical; min-height: 96px; direction: ltr; text-align: left; font-size: .88rem; }
+  .row { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; gap: 10px; }
+  .toggle-wrap { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--primary); }
+  button {
+    width: 100%; background: var(--primary); color: #fff;
+    border: none; border-radius: 12px; padding: 14px;
+    font-size: 1rem; font-weight: 700; cursor: pointer; margin-top: 14px;
+    font-family: inherit;
+  }
+  button:active { background: var(--primary-hover); }
+  button.ghost {
+    background: transparent; border: 1px solid var(--border); color: var(--muted);
+    font-size: .8rem; padding: 8px 12px; width: auto; margin: 0; font-weight: 600;
+  }
+  .job-item {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px; margin-bottom: 10px;
+  }
+  .job-url {
+    font-size: .72rem; color: var(--muted); direction: ltr; text-align: left;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .job-status { font-size: .88rem; font-weight: 600; margin: 7px 0; }
+  .progress-bar { width: 100%; height: 8px; background: var(--card2); border-radius: 99px; overflow: hidden; }
+  .progress-fill { height: 100%; background: var(--primary); width: 0%; transition: width .35s ease; }
+  .progress-fill.done { background: var(--success); }
+  .progress-fill.err { background: var(--danger); }
+  .btn-save {
+    display: inline-block; margin-top: 10px; padding: 9px 16px;
+    background: var(--success); color: #fff; text-decoration: none;
+    border-radius: 9px; font-size: .85rem; font-weight: 700;
+  }
+  .note { font-size: .76rem; color: var(--warn); margin-top: 8px; line-height: 1.5; }
+  .note.err { color: var(--danger); }
+  .empty { font-size: .85rem; color: var(--muted); text-align: center; padding: 12px 0; }
+  .settings { display: none; margin-top: 12px; }
+  .settings.open { display: block; }
+  .pill {
+    display: inline-block; font-size: .7rem; padding: 3px 9px; border-radius: 99px;
+    background: var(--card2); color: var(--muted); margin-inline-start: 6px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>مُنزّل ومُترجم الفصول</h1>
+    <p class="sub">الصق روابط الفصول، والتطبيق ينزّلها PDF ويترجمها للعربية.</p>
+  </header>
+
+  <div class="card">
+    <label>روابط الفصول <span class="pill">كل رابط في سطر</span></label>
+    <textarea id="urlsInput" placeholder="https://example.com/manga/chapter-1&#10;https://example.com/manga/chapter-2" dir="ltr"></textarea>
+
+    <div class="row">
+      <label class="toggle-wrap" style="margin:0;">
+        <input type="checkbox" id="translateToggle" checked />
+        <span>ترجمة الفقاعات للعربية</span>
+      </label>
+      <select id="ocrLang" style="width:auto;">
+        <option value="eng">إنجليزي</option>
+        <option value="kor">كوري</option>
+        <option value="jpn">ياباني</option>
+        <option value="chi_sim">صيني</option>
+      </select>
+    </div>
+
+    <button id="startBtn" onclick="startDownload()">بدء التنزيل</button>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
+      <button class="ghost" onclick="toggleSettings()">إعدادات الخادم</button>
+      <button class="ghost" onclick="testConnection()">اختبار الاتصال</button>
+    </div>
+
+    <div class="settings" id="settings">
+      <label style="margin-top:12px;">رابط الخادم (Backend URL)</label>
+      <input type="text" id="serverUrl" dir="ltr" placeholder="https://..." />
+      <label style="margin-top:10px;">مفتاح الدخول (إن وُجد)</label>
+      <input type="text" id="apiKey" dir="ltr" placeholder="اختياري" />
+      <div class="note" id="connState"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <label>المهام</label>
+    <div id="jobsList"><div class="empty">لا توجد مهام بعد</div></div>
+  </div>
+</div>
+
+<script>
+  const DEFAULT_SERVER = '__SERVER_URL__';
+  const DEFAULT_KEY = '__API_KEY__';
+
+  const $ = (id) => document.getElementById(id);
+  let serverUrl = (localStorage.getItem('manga_server_url') || DEFAULT_SERVER || '').replace(/\/$/, '');
+  let apiKey = localStorage.getItem('manga_api_key');
+  if (apiKey === null) apiKey = DEFAULT_KEY || '';
+
+  $('serverUrl').value = serverUrl;
+  $('apiKey').value = apiKey;
+
+  const activeJobs = new Map();
+  try {
+    const saved = JSON.parse(localStorage.getItem('manga_jobs') || '[]');
+    saved.forEach((j) => activeJobs.set(j.id, j));
+  } catch (e) {}
+
+  function saveJobs() {
+    try {
+      localStorage.setItem('manga_jobs', JSON.stringify(Array.from(activeJobs.values()).slice(-40)));
+    } catch (e) {}
+  }
+
+  function toggleSettings() {
+    $('settings').classList.toggle('open');
+  }
+
+  function readServer() {
+    serverUrl = ($('serverUrl').value || '').trim().replace(/\/$/, '');
+    apiKey = ($('apiKey').value || '').trim();
+    localStorage.setItem('manga_server_url', serverUrl);
+    localStorage.setItem('manga_api_key', apiKey);
+    return serverUrl;
+  }
+
+  function headers() {
+    const h = { 'Content-Type': 'application/json' };
+    if (apiKey) h['x-api-key'] = apiKey;
+    return h;
+  }
+
+  async function testConnection() {
+    const s = readServer();
+    const box = $('connState');
+    box.className = 'note';
+    box.textContent = 'جاري الاختبار...';
+    if (!s) { box.className = 'note err'; box.textContent = 'أدخل رابط الخادم أولاً'; return; }
+    try {
+      const r = await fetch(s + '/api/health', { headers: apiKey ? { 'x-api-key': apiKey } : {} });
+      const d = await r.json();
+      if (r.ok && d.ok) {
+        box.textContent = 'الخادم يعمل ✓';
+      } else {
+        box.className = 'note err';
+        box.textContent = 'الخادم رد بخطأ: ' + (d.error || r.status);
+      }
+    } catch (e) {
+      box.className = 'note err';
+      box.textContent = 'تعذر الوصول للخادم: ' + e.message;
+    }
+  }
+
+  async function startDownload() {
+    const s = readServer();
+    if (!s) { alert('أدخل رابط الخادم من الإعدادات'); return; }
+
+    const urls = $('urlsInput').value.split('\n').map((u) => u.trim()).filter(Boolean);
+    if (urls.length === 0) { alert('الرجاء إدخال رابط واحد على الأقل'); return; }
+
+    const btn = $('startBtn');
+    btn.disabled = true;
+    btn.textContent = 'جاري الإرسال...';
+
+    try {
+      const res = await fetch(s + '/api/jobs', {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({
+          urls,
+          translate: $('translateToggle').checked,
+          ocrLang: $('ocrLang').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'خطأ في الخادم');
+      (data.jobs || []).forEach((job) => activeJobs.set(job.id, job));
+      $('urlsInput').value = '';
+      saveJobs();
+      renderJobs();
+    } catch (err) {
+      alert('تعذر الاتصال بالخادم: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'بدء التنزيل';
+    }
+  }
+
+  function downloadLink(job) {
+    if (!job.downloadUrl) return '';
+    let url = serverUrl + job.downloadUrl;
+    if (apiKey) url += '?key=' + encodeURIComponent(apiKey);
+    return url;
+  }
+
+  function renderJobs() {
+    const container = $('jobsList');
+    const jobs = Array.from(activeJobs.values()).reverse();
+    if (jobs.length === 0) {
+      container.innerHTML = '<div class="empty">لا توجد مهام بعد</div>';
+      return;
+    }
+    container.innerHTML = jobs.map((job) => {
+      const fillClass = job.status === 'completed' ? 'done' : (job.status === 'failed' ? 'err' : '');
+      const link = downloadLink(job);
+      const dl = link
+        ? `<a class="btn-save" href="${link}">حفظ ملف الـ PDF على الهاتف</a>`
+        : '';
+      const warn = job.warning ? `<div class="note">${escapeHtml(job.warning)}</div>` : '';
+      const err = job.error ? `<div class="note err">${escapeHtml(job.error)}</div>` : '';
+      return `<div class="job-item">
+        <div class="job-url">${escapeHtml(job.url)}</div>
+        <div class="job-status">${escapeHtml(job.stageText || '')} ${job.progress ? '(' + job.progress + '%)' : ''}</div>
+        <div class="progress-bar"><div class="progress-fill ${fillClass}" style="width:${job.progress || 0}%"></div></div>
+        ${warn}${err}${dl}
+      </div>`;
+    }).join('');
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[c]);
+  }
+
+  setInterval(async () => {
+    const pending = Array.from(activeJobs.values())
+      .filter((j) => j.status !== 'completed' && j.status !== 'failed')
+      .map((j) => j.id);
+    if (pending.length === 0 || !serverUrl) return;
+    try {
+      const res = await fetch(serverUrl + '/api/jobs/status', {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({ ids: pending })
+      });
+      const data = await res.json();
+      (data.jobs || []).forEach((job) => activeJobs.set(job.id, job));
+      saveJobs();
+      renderJobs();
+    } catch (e) {}
+  }, 2000);
+
+  renderJobs();
+</script>
+</body>
+</html>
