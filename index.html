@@ -378,6 +378,14 @@
     try {
       var data = await api('POST', '/api/jobs/status', { ids: pending }, 25000);
       (data.jobs || []).forEach(function (job) { activeJobs[job.id] = job; });
+      (data.missing || []).forEach(function (id) {
+        var j = activeJobs[id];
+        if (!j || j.status === 'completed' || j.status === 'failed') return;
+        j.status = 'failed';
+        j.stageText = 'فشلت المهمة';
+        j.error = 'ضاعت المهمة (الخادم أعاد التشغيل) — اضغط بدء التنزيل تاني';
+        logDiag('job lost: ' + id);
+      });
       saveJobs();
       renderJobs();
     } catch (e) {
