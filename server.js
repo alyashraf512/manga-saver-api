@@ -222,6 +222,47 @@ async function viaDictChrome(text) {
   return out.trim();
 }
 
+async function viaMyMemory(text) {
+  const url =
+    'https://api.mymemory.translated.net/get?q=' +
+    encodeURIComponent(text) +
+    '&langpair=' + encodeURIComponent(sourceLangPair());
+  const { data } = await axios.get(url, { timeout: 12000, headers: { 'User-Agent': UA } });
+  const out = data && data.responseData && data.responseData.translatedText;
+  if (!out || typeof out !== 'string') throw new Error('empty');
+  if (/MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID/i.test(out)) throw new Error('quota');
+  return out.trim();
+}
+
+let SOURCE_LANG = 'en';
+function sourceLangPair() {
+  return SOURCE_LANG + '|ar';
+}
+
+// Which providers answer from this host is not something to guess: the free
+// instance runs on a datacenter IP, and Google's endpoint refuses some of them.
+// Probe once, log it, and only use the ones that replied.
+let workingProviders = null;
+async function pickProviders() {
+  if (workingProviders) return workingProviders;
+  const candidates = [['gtx', viaGtx], ['dict-chrome', viaDictChrome], ['mymemory', viaMyMemory]];
+  const ok = [];
+  for (const [name, fn] of candidates) {
+    try {
+      const out = await fn('hello world');
+      if (out) {
+        ok.push(fn);
+        console.log('[translate] provider ok:', name);
+      }
+    } catch (e) {
+      console.log('[translate] provider failed:', name, e && e.message);
+    }
+  }
+  workingProviders = ok.length ? ok : candidates.map((c) => c[1]);
+  if (!ok.length) console.log('[translate] no provider answered the probe; will still try all');
+  return workingProviders;
+}
+
 /**
  * Returns the Arabic translation, or '' when translation is impossible.
  * Never returns the source text, so a failed bubble keeps the original art.
@@ -234,9 +275,9 @@ async function translateToArabic(text) {
 
   if (cache.has(clean)) return cache.get(clean);
 
-  const providers = [viaGtx, viaDictChrome];
+  const providers = await pickProviders();
   for (const provider of providers) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 1; attempt++) {
       try {
         const out = await provider(clean);
         if (out) {
@@ -993,6 +1034,8 @@ async function executeJob(jobId) {
     job.stageText = 'جاري قراءة صفحة الفصل...';
     job.progress = 5;
 
+    SOURCE_LANG = { eng: 'en', jpn: 'ja', kor: 'ko', chi_sim: 'zh-CN' }[job.ocrLang] || 'en';
+
     const imageUrls = await extractImageUrls(job.url);
     if (imageUrls.length > MAX_PAGES) imageUrls.length = MAX_PAGES;
 
@@ -1032,6 +1075,7 @@ async function executeJob(jobId) {
     job.status = 'completed';
     job.stageText = `اكتمل: ${pageCount} صفحة`;
     job.progress = 100;
+    console.log('[translate] job done:', counters.translated, 'translated,', counters.skipped, 'skipped,', translationStats().failed, 'failed calls');
     job.downloadUrl = `/files/${fileName}`;
     job.fileName = fileName;
     job.finishedAt = Date.now();
@@ -1107,6 +1151,7 @@ function cleanupOldFiles() {
 }
 
 setInterval(cleanupOldFiles, 30 * 60 * 1000).unref();
+setTimeout(() => { pickProviders().catch(() => {}); }, 2000).unref();
 
 // A sleeping free instance loses every in-memory job, and a job that only
 // survives while a browser tab polls it is a trap. While any job is still
