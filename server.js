@@ -871,7 +871,12 @@ async function translatePage(imageBuffer, lang, counters) {
 
   let pipeline = sharp(imageBuffer);
   if (composites.length) pipeline = pipeline.composite(composites);
-  return pipeline.jpeg({ quality: 88 }).toBuffer();
+  const out = await pipeline.jpeg({ quality: 88 }).toBuffer();
+  // Free the OCR engine and image cache between pages: the free tier only has
+  // 512 MB, and holding the worker between pages is what pushed it over.
+  await shutdownWorkers().catch(() => {});
+  sharp.cache(false);
+  return out;
 }
 
 
