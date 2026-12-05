@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: manga-saver-api
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: CONCURRENCY
+        value: "1"
+      - key: MAX_PAGES
+        value: "120"
